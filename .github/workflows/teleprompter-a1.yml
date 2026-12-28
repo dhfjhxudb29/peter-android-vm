@@ -112,11 +112,11 @@ jobs:
           echo "arm64-bridge: ${{ inputs.arm64_bridge }}" | tee -a "$log"
           start=$(date +%s)
           set -o pipefail
-          timeout --signal=TERM 540 sudo unshare -n bash -c "
+          sudo mkdir -p /tmp/fz && sudo mount --bind "$PWD" /tmp/fz && echo "bind-mount to /tmp/fz for short unix socket path" &&          timeout --signal=TERM 540 sudo unshare -n bash -c "
             ip link set lo up 2>/dev/null || true
             unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY
-            cd $PWD
-            JAVA_HOME=$JAVA_HOME ANDROID_HOME=$ANDROID_HOME COMPOSE_PREVIEW_ROBOLECTRIC_DEPS_DIR=$COMPOSE_PREVIEW_ROBOLECTRIC_DEPS_DIR \
+            cd /tmp/fz
+            JAVA_HOME=$JAVA_HOME ANDROID_HOME=/tmp/fz/runtime/android-sdk COMPOSE_PREVIEW_ROBOLECTRIC_DEPS_DIR=/tmp/fz/runtime/linux-apk/robolectric-deps \
             timeout --signal=TERM 300 python3 bin/peter-vm linux-apk smoke --arm64-bridge ${{ inputs.arm64_bridge }} --keep --session teleprompter-a1 \
               --extra=--qualifiers --extra=zh-rCN-w360dp-h640dp-hdpi \
               --shot artifacts/${{ inputs.apk_asset }}.png /tmp/apk/${{ inputs.apk_asset }}
