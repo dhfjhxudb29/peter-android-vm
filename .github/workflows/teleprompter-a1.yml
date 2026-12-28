@@ -35,15 +35,19 @@ jobs:
       - name: Restore fangzhou cache
         uses: actions/cache@v4
         with:
-          path: ~/.cache/fangzhou
-          key: fangzhou-cache-v1
+          path: |
+            state/sim-cache
+            state/turbo-cache
+            runtime/downloads
+          key: fangzhou-cache-v1-${{ hashFiles('fangzhou.tar.gz') }}
+          restore-keys: fangzhou-cache-v1-
       - name: Inspect engine interface
         run: |
           set +e
           python3 bin/apksim-matrix.py --help 2>&1 | tee evidence/apksim-help.txt
-          grep -RInE "locale|zh-CN|zh_CN|network|offline|unshare" bin --include='*.py' 2>/dev/null | head -80 | tee evidence/engine-options-grep.txt
-          echo ===grep-matrix; grep -nE "first_frame|screenshot|hierarchy|min_avail|skip|stamp|avail|dry|def " bin/apksim-matrix.py | head -200 | tee evidence/matrix-grep.txt
-          wc -l bin/apksim-matrix.py; ls -la bin
+          ./bin/peter-vm --help 2>&1 | head -80 | tee evidence/peter-vm-help.txt
+          grep -RInE "apksim-spike|rootfs|locale|zh-CN|unshare" bin --include='*.py' 2>/dev/null | head -120 | tee evidence/engine-grep.txt
+          ls -la runtime runtime/downloads state state/sim-cache 2>&1 | head -80 | tee evidence/cache-ls.txt
           exit 0
       - name: Install engine
         run: |
@@ -53,6 +57,7 @@ jobs:
           date -u +%Y-%m-%dT%H:%M:%SZ | tee evidence/install-start-utc.txt
           ./bin/peter-vm install 2>&1 | tee evidence/engine-install.log
           date -u +%Y-%m-%dT%H:%M:%SZ | tee evidence/install-end-utc.txt
+          ls -la runtime runtime/apksim-spike runtime/downloads state/sim-cache 2>&1 | head -100 | tee evidence/after-install-ls.txt
       - name: Run A1 first-frame single package
         run: |
           set +e
