@@ -22,7 +22,7 @@ jobs:
           test "$(stat -c%s NOVA-v8.3-ui-slim.apk)" = "32880393"
           sha256sum NOVA-v8.3-ui-slim.apk | tee -a evidence/apk-download.txt
       - name: Extract Fangzhou engine
-        run: tar -xzf fangzhou.tar.gz && ls -la && ls -la bin
+        run: tar -xzf fangzhou.tar.gz && ls -la && ls -la bin && ls -la runtime || true
       - name: Install deps
         run: |
           sudo apt-get update -qq
@@ -45,9 +45,11 @@ jobs:
         run: |
           set +e
           python3 bin/apksim-matrix.py --help 2>&1 | tee evidence/apksim-help.txt
-          ./bin/peter-vm --help 2>&1 | head -80 | tee evidence/peter-vm-help.txt
-          grep -RInE "apksim-spike|rootfs|locale|zh-CN|unshare" bin --include='*.py' 2>/dev/null | head -120 | tee evidence/engine-grep.txt
-          ls -la runtime runtime/downloads state state/sim-cache 2>&1 | head -80 | tee evidence/cache-ls.txt
+          ./bin/peter-vm --help 2>&1 | tee evidence/peter-vm-help.txt
+          ./bin/peter-vm linux-apk --help 2>&1 | head -100 | tee evidence/linux-apk-help.txt
+          ./bin/peter-vm doctor 2>&1 | head -150 | tee evidence/doctor.txt
+          grep -RInE "apksim-spike|rootfs" bin 2>/dev/null | head -150 | tee evidence/rootfs-grep.txt
+          ls -la runtime state 2>&1 | head -60
           exit 0
       - name: Install engine
         run: |
@@ -57,7 +59,8 @@ jobs:
           date -u +%Y-%m-%dT%H:%M:%SZ | tee evidence/install-start-utc.txt
           ./bin/peter-vm install 2>&1 | tee evidence/engine-install.log
           date -u +%Y-%m-%dT%H:%M:%SZ | tee evidence/install-end-utc.txt
-          ls -la runtime runtime/apksim-spike runtime/downloads state/sim-cache 2>&1 | head -100 | tee evidence/after-install-ls.txt
+          ls -la runtime runtime/apksim-spike runtime/downloads state/sim-cache 2>&1 | head -100 | tee evidence/after-install-ls.txt || true
+          ./bin/peter-vm doctor 2>&1 | head -150 | tee evidence/doctor-after.txt || true
       - name: Run A1 first-frame single package
         run: |
           set +e
