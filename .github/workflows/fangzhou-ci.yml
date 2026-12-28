@@ -47,7 +47,7 @@ jobs:
       - name: 引擎安装
         run: ./bin/peter-vm install
       - name: 方舟首帧矩阵
-        run: python3 bin/apksim-matrix.py --min-avail 800
+        run: python3 bin/apksim-matrix.py --min-avail 800 oasis=Oasis-fix-v3.3.apk
       - name: 回传截图与日志
         if: always()
         uses: actions/upload-artifact@v4
