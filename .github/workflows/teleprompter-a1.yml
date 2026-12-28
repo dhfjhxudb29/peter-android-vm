@@ -1,7 +1,5 @@
 name: teleprompter-a1
 # 提词器瘦身版 A1：模拟器路（学小智 nova-smoke 跑法，自家仓自跑，不走 apksim 路）。
-# 引擎源码由本仓 fangzhou.tar.gz 解包提供 bin/peter-vm；模拟器/platform/android-all
-# 从官方源下载到 runtime/；APK 从本仓 Release 资产取，单包不并行。
 on:
   workflow_dispatch:
     inputs:
@@ -13,6 +11,10 @@ on:
         description: "Release 资产文件名（单包）"
         required: true
         default: "NOVA-v8.3-ui-slim.apk"
+      arm64_bridge:
+        description: "arm64-bridge 模式 off/auto/on"
+        required: true
+        default: "auto"
 jobs:
   a1:
     runs-on: ubuntu-latest
@@ -29,9 +31,9 @@ jobs:
           tar -xzf fangzhou.tar.gz
           test -f bin/peter-vm
           ls -la bin/peter-vm runtime config patches 2>&1 || true
-          echo "包: ${{ inputs.apk_asset }}"
+          find . -maxdepth 4 \( -iname '*translator*' -o -iname '*jni-probe*' \) | head -50 || true
           nproc; free -m; df -h . | tail -1
-      - name: 资产缓存（simulator/platform-36/android-all 原始下载件）
+      - name: 资产缓存
         id: asset-cache
         uses: actions/cache@v4
         with:
@@ -44,7 +46,7 @@ jobs:
           mkdir -p .ci-cache
           curl -fsSL -o .ci-cache/sim.tar.gz https://github.com/yschimke/android-simulator/releases/download/v1.31.0/android-simulator-1.31.0.tar.gz
           curl -fsSL -o .ci-cache/sim.tar.gz.sha256 https://github.com/yschimke/android-simulator/releases/download/v1.31.0/android-simulator-1.31.0.tar.gz.sha256
-          (cd .ci-cache && sha256sum -c sim.tar.gz.sha256) || echo "sha256 文件格式不符，跳过校验（人工核对）"
+          (cd .ci-cache && sha256sum -c sim.tar.gz.sha256) || echo "sha256 校验跳过（人工核对）"
           curl -fsSL -o .ci-cache/platform36.zip https://dl.google.com/android/repository/platform-36_r02.zip
           base=https://maven-central.storage-download.googleapis.com/maven2/org/robolectric/android-all-instrumented/16-robolectric-13921718-2-i7
           curl -fsSL -o .ci-cache/android-all-instrumented-16-robolectric-13921718-2-i7.jar $base/android-all-instrumented-16-robolectric-13921718-2-i7.jar
@@ -65,20 +67,11 @@ jobs:
             SIMDIR=runtime/linux-apk/android-simulator-1.31.0
             JAR=$(find $SIMDIR -name 'shadows-framework-*.jar' | head -1)
             ASM=$(find $SIMDIR -name 'asm-9*.jar' | head -1)
-            echo "jar=$JAR asm=$ASM"
             javac -cp "$ASM" -d /tmp/patch patches/PatchShadow.java
             java -cp "/tmp/patch:$ASM" PatchShadow "$JAR"
           else
             echo "tar 包未带 patches/PatchShadow.java，跳过 ShadowLauncherApps 补丁"
           fi
-      - name: 引擎接口诊断（linux-apk 子命令）
-        run: |
-          set -x
-          python3 bin/peter-vm --help 2>&1 | head -60 || true
-          python3 bin/peter-vm linux-apk --help 2>&1 | head -80 || true
-          python3 bin/peter-vm linux-apk smoke --help 2>&1 | head -80 || true
-          grep -nE 'native-assets|add_parser|linux-apk|def .*smoke|hierarchy' bin/peter-vm | head -80 || true
-          ls -la config bin | head -60 || true
       - name: 下载提词器包（本仓 Release 资产）
         env:
           GH_TOKEN: ${{ github.token }}
@@ -86,9 +79,22 @@ jobs:
           set -eux
           gh release download "${{ inputs.release_tag }}" --pattern "${{ inputs.apk_asset }}" --dir /tmp/apk
           ls -la /tmp/apk
-          echo "APK 文件: ${{ inputs.apk_asset }}"
           echo "APK 字节: $(stat -c%s "/tmp/apk/${{ inputs.apk_asset }}")"
           echo "APK sha256: $(sha256sum "/tmp/apk/${{ inputs.apk_asset }}" | cut -d' ' -f1)"
+          unzip -l "/tmp/apk/${{ inputs.apk_asset }}" | grep -E 'lib/|\.so' | head -60 || echo "APK 无 native lib 条目"
+      - name: 引擎接口诊断（doctor/arm64-plan/blockers）
+        run: |
+          set -x
+          export JAVA_HOME=$JAVA_HOME_21_X64
+          ln -sfn "$JAVA_HOME" runtime/java
+          export ANDROID_HOME=$PWD/runtime/android-sdk
+          export COMPOSE_PREVIEW_ROBOLECTRIC_DEPS_DIR=$PWD/runtime/linux-apk/robolectric-deps
+          python3 bin/peter-vm linux-apk smoke --help 2>&1 | head -60 || true
+          python3 bin/peter-vm linux-apk doctor 2>&1 | head -100 || true
+          python3 bin/peter-vm linux-apk arm64-plan "/tmp/apk/${{ inputs.apk_asset }}" 2>&1 | head -100 || true
+          python3 bin/peter-vm linux-apk blockers "/tmp/apk/${{ inputs.apk_asset }}" 2>&1 | head -100 || true
+          grep -nE 'translator-spike|arm64.bridge|libpeter_jni' bin/peter-vm | head -60 || true
+          ls -la runtime/translator-spike 2>&1 || echo "无 runtime/translator-spike"
       - name: 断网跑 smoke 并计时（简中界面，硬判据三件套）
         run: |
           set -x
@@ -103,6 +109,7 @@ jobs:
           echo "APK 文件: ${{ inputs.apk_asset }}" | tee "$log"
           echo "APK 字节: $(stat -c%s "/tmp/apk/${{ inputs.apk_asset }}")" | tee -a "$log"
           echo "APK sha256: $(sha256sum "/tmp/apk/${{ inputs.apk_asset }}" | cut -d' ' -f1)" | tee -a "$log"
+          echo "arm64-bridge: ${{ inputs.arm64_bridge }}" | tee -a "$log"
           start=$(date +%s)
           set -o pipefail
           timeout --signal=TERM 540 sudo unshare -n bash -c "
@@ -110,26 +117,27 @@ jobs:
             unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY
             cd $PWD
             JAVA_HOME=$JAVA_HOME ANDROID_HOME=$ANDROID_HOME COMPOSE_PREVIEW_ROBOLECTRIC_DEPS_DIR=$COMPOSE_PREVIEW_ROBOLECTRIC_DEPS_DIR \
-            timeout --signal=TERM 300 python3 bin/peter-vm linux-apk smoke --arm64-bridge off --keep --session teleprompter-a1 \
+            timeout --signal=TERM 300 python3 bin/peter-vm linux-apk smoke --arm64-bridge ${{ inputs.arm64_bridge }} --keep --session teleprompter-a1 \
               --extra=--qualifiers --extra=zh-rCN-w360dp-h640dp-hdpi \
               --shot artifacts/${{ inputs.apk_asset }}.png /tmp/apk/${{ inputs.apk_asset }}
-            echo smoke-returned-rc=\$?
-            for i in \$(seq 1 48); do
-              if [ -s artifacts/${{ inputs.apk_asset }}.png ]; then echo shot-ready-after-\$((i*5))s; break; fi
-              sleep 5
-            done
+            src=\$?
+            echo smoke-returned-rc=\$src
+            if [ \$src -eq 0 ]; then
+              for i in \$(seq 1 12); do
+                if [ -s artifacts/${{ inputs.apk_asset }}.png ]; then echo shot-ready-after-\$((i*5))s; break; fi
+                sleep 5
+              done
+            fi
             ls -la artifacts/ || true
-            python3 bin/peter-vm linux-apk status --session teleprompter-a1 || true
-            python3 bin/peter-vm linux-apk hierarchy --session teleprompter-a1 || true
-            find . -maxdepth 4 -iname '*teleprompter-a1*' -o -maxdepth 3 -iname '*.log' | head -50 || true
+            python3 bin/peter-vm linux-apk logs --session teleprompter-a1 2>&1 | head -200 || true
             python3 bin/peter-vm linux-apk stop --session teleprompter-a1 || true
+            exit \$src
           " 2>&1 | tee -a "$log"
           rc=$?
           elapsed=$(( $(date +%s) - start ))
           echo "smoke 退出码: $rc"
           echo "总耗时 $elapsed 秒"
-          echo "== 就绪/首帧相关行 =="
-          grep -Ein 'ready|first.?frame|首帧|就绪|elapsed|耗时|hierarchy|nodes|shot-ready' "$log" | head -80 || echo "日志无就绪/首帧标记行"
+          grep -Ein 'ready|first.?frame|首帧|就绪|elapsed|耗时|hierarchy|nodes|shot-ready|smoke-returned' "$log" | head -80 || echo "日志无就绪/首帧标记行"
           if [ -f "$shot" ]; then shot_bytes=$(stat -c%s "$shot"); else shot_bytes=0; fi
           echo "截图字节: $shot_bytes"
           grep -Eo '"text"[[:space:]]*:[[:space:]]*"[^"]*"' "$log" | head -100 > evidence/nodes-text.txt || true
@@ -143,26 +151,15 @@ jobs:
             if [ "$n" -gt 0 ]; then echo "判据3 命中: 日志含 $kw 共 $n 处"; fail=1; else echo "判据3 通过: 日志无 $kw"; fi
           done
           if [ "$rc" -ne 0 ]; then echo "smoke 退出码非零: $rc"; fail=1; fi
-          {
-            echo "apk=${{ inputs.apk_asset }}"
-            echo "apk_bytes=$(stat -c%s "/tmp/apk/${{ inputs.apk_asset }}")"
-            echo "apk_sha256=$(sha256sum "/tmp/apk/${{ inputs.apk_asset }}" | cut -d' ' -f1)"
-            echo "smoke_rc=$rc"
-            echo "elapsed_seconds=$elapsed"
-            echo "shot_bytes=$shot_bytes"
-            echo "hard_fail=$fail"
-          } | tee evidence/summary.txt
+          { echo "apk=${{ inputs.apk_asset }}"; echo "apk_bytes=$(stat -c%s "/tmp/apk/${{ inputs.apk_asset }}")"; echo "apk_sha256=$(sha256sum "/tmp/apk/${{ inputs.apk_asset }}" | cut -d' ' -f1)"; echo "arm64_bridge=${{ inputs.arm64_bridge }}"; echo "smoke_rc=$rc"; echo "elapsed_seconds=$elapsed"; echo "shot_bytes=$shot_bytes"; echo "hard_fail=$fail"; } | tee evidence/summary.txt
           ls -la artifacts/ logs/ evidence/ || true
-          free -m
           if [ "$fail" -ne 0 ]; then echo "验收结论: 失败（硬判据命中，smoke 退出码 $rc）"; exit 1; fi
           echo "验收结论: 硬判据全过（smoke 退出码 $rc）"
       - name: 全量日志输出（失败也输出）
         if: always()
         run: |
           log="logs/${{ inputs.apk_asset }}-smoke.log"
-          echo "== 异常块摘录 =="
-          grep -n -B2 -A25 -E "Exception|FATAL|Caused by" "$log" || echo "无异常关键词"
-          echo "== smoke 日志全文 =="
+          grep -n -B2 -A25 -E "Exception|FATAL|Caused by|缺件" "$log" || echo "无异常关键词"
           cat "$log" || echo "无 smoke 日志"
       - name: 上传证据 artifact（失败也上传）
         if: always()
