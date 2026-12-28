@@ -1,0 +1,93 @@
+# 方舟 GitHub Actions（公开仓云端试跑）
+name: fangzhou-ci
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "fangzhou=直跑首帧矩阵 / vm-kvm=虚拟机大内存专项"
+        type: choice
+        options: [fangzhou, vm-kvm]
+        default: fangzhou
+      memory_mb:
+        description: "vm-kvm guest 内存档 4096/6144/8192/10240"
+        default: "8192"
+
+permissions:
+  contents: read
+
+jobs:
+  fangzhou:
+    if: inputs.mode == 'fangzhou'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: 解包方舟源码
+        run: tar xzf fangzhou.tar.gz
+      - name: 系统依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap xvfb libegl1 libgles2 mesa-utils
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: 恢复缓存
+        uses: actions/cache@v4
+        with:
+          path: |
+            state/sim-cache
+            state/turbo-cache
+            runtime/downloads
+          key: fangzhou-cache-v1
+          restore-keys: fangzhou-cache-
+      - name: 云上直连适配
+        run: |
+          unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY || true
+          echo "PETER_EGRESS_REFRESH_FAST=1" >> "$GITHUB_ENV"
+          free -m; nproc
+      - name: 引擎安装
+        run: ./bin/peter-vm install
+      - name: 方舟首帧矩阵
+        run: python3 bin/apksim-matrix.py --min-avail 800
+      - name: 回传截图与日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fangzhou-evidence
+          path: |
+            artifacts/
+            logs/
+          retention-days: 14
+
+  vm-kvm:
+    if: inputs.mode == 'vm-kvm'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - name: 解包方舟源码
+        run: tar xzf fangzhou.tar.gz
+      - name: KVM 权限
+        run: |
+          ls -l /dev/kvm || echo "no /dev/kvm"
+          sudo chmod 666 /dev/kvm || true
+          free -m
+      - uses: actions/cache@v4
+        with:
+          path: |
+            runtime/downloads
+            state/avd
+          key: fangzhou-vm-cache-v1
+          restore-keys: fangzhou-vm-cache-
+      - name: 引擎安装
+        run: ./bin/peter-vm install
+      - name: 虚拟机大内存专项
+        run: ./bin/mem4096-ab-probe.sh "${{ inputs.memory_mb }}"
+      - name: 回传截图与日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fangzhou-vm-evidence
+          path: |
+            artifacts/
+            logs/
+          retention-days: 14
