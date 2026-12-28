@@ -10,7 +10,7 @@ on:
       apk_asset:
         description: "Release 资产文件名（单包）"
         required: true
-        default: "NOVA-v8.3-ui-slim.apk"
+        default: "NOVA-v8.3-ui-nolib.apk"
       arm64_bridge:
         description: "arm64-bridge 模式 off/auto/on"
         required: true
