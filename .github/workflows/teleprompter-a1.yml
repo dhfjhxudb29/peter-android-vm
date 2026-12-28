@@ -94,7 +94,7 @@ jobs:
           python3 bin/peter-vm linux-apk arm64-plan "/tmp/apk/${{ inputs.apk_asset }}" 2>&1 | head -100 || true
           python3 bin/peter-vm linux-apk blockers "/tmp/apk/${{ inputs.apk_asset }}" 2>&1 | head -100 || true
           grep -nE 'translator-spike|arm64.bridge|libpeter_jni' bin/peter-vm | head -60 || true
-          ls -la runtime/translator-spike 2>&1 || echo "无 runtime/translator-spike"
+          find runtime/translator-spike -type f | head -100; echo ==DESIGN==; cat runtime/translator-spike/jni-probe/DESIGN.md 2>&1 | head -200
       - name: 断网跑 smoke 并计时（简中界面，硬判据三件套）
         run: |
           set -x
