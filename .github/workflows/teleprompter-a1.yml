@@ -29,7 +29,7 @@ jobs:
           sudo apt-get install -y -qq bubblewrap xvfb libegl1 libgles2 mesa-utils python3-pil locales fonts-noto-cjk > /tmp/apt.log 2>&1 || (tail -50 /tmp/apt.log; exit 1)
           sudo locale-gen zh_CN.UTF-8
           sudo update-locale LANG=zh_CN.UTF-8
-          echo deps-ok; locale || true
+          echo deps-ok; locale || true; free -m; df -m .
       - name: Allow unprivileged userns (bwrap)
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - name: Restore fangzhou cache
@@ -37,12 +37,13 @@ jobs:
         with:
           path: ~/.cache/fangzhou
           key: fangzhou-cache-v1
-      - name: Inspect engine interface locale network options
+      - name: Inspect engine interface
         run: |
           set +e
           python3 bin/apksim-matrix.py --help 2>&1 | tee evidence/apksim-help.txt
-          grep -RInE "locale|zh-CN|zh_CN|network|offline|no-network|bwrap.*unshare|unshare-net" bin --include='*.py' --include='peter-vm' 2>/dev/null | head -120 | tee evidence/engine-options-grep.txt
-          ls -R artifacts logs 2>/dev/null | head -50
+          grep -RInE "locale|zh-CN|zh_CN|network|offline|unshare" bin --include='*.py' 2>/dev/null | head -80 | tee evidence/engine-options-grep.txt
+          echo ===grep-matrix; grep -nE "first_frame|screenshot|hierarchy|min_avail|skip|stamp|avail|dry|def " bin/apksim-matrix.py | head -200 | tee evidence/matrix-grep.txt
+          wc -l bin/apksim-matrix.py; ls -la bin
           exit 0
       - name: Install engine
         run: |
@@ -57,17 +58,17 @@ jobs:
           set +e
           unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY all_proxy ALL_PROXY
           export PETER_EGRESS_REFRESH_FAST=1
-          mkdir -p evidence
+          mkdir -p evidence; free -m; df -m .
           date -u +%Y-%m-%dT%H:%M:%SZ | tee evidence/run-start-utc.txt
           START=$(date +%s); echo "$START" > evidence/run-start-epoch.txt
-          timeout 25m python3 bin/apksim-matrix.py --min-avail 800 teleprompter=NOVA-v8.3-ui-slim.apk 2>&1 | tee evidence/run.log
+          timeout 25m python3 bin/apksim-matrix.py --min-avail 800 --stamp "a1-${{ github.run_id }}" teleprompter=NOVA-v8.3-ui-slim.apk 2>&1 | tee evidence/run.log
           CODE=${PIPESTATUS[0]}; echo "$CODE" | tee evidence/run-exit-code.txt
           END=$(date +%s); echo "$END" > evidence/run-end-epoch.txt
           date -u +%Y-%m-%dT%H:%M:%SZ | tee evidence/run-end-utc.txt
           echo "duration_seconds=$((END-START))" | tee evidence/run-duration.txt
           find artifacts logs -type f -printf '%s %p\n' 2>/dev/null | sort -nr | tee evidence/out-files.txt || true
-          ls -la artifacts logs 2>/dev/null || true
-          cat artifacts/apksim-matrix-summary.json 2>/dev/null | tee evidence/matrix-summary-copy.json || true
+          echo ===summary; cat artifacts/apksim-matrix-summary.json 2>/dev/null
+          for f in logs/*; do echo "=== $f"; head -c 8000 "$f"; echo; done
           exit 0
       - name: Hard judge screenshot hierarchy crash
         if: always()
