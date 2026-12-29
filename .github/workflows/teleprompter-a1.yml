@@ -99,9 +99,9 @@ jobs:
           START=$(date +%s)
           timeout 600 /tmp/fz/bin/peter-vm smoke \
             --apk "/tmp/fz/.ci-cache/${{ inputs.apk_asset }}" \
-            --qualifiers zh-rCN \
-            --arm64-bridge auto \
-            --no-network 2>&1 | tee smoke.log
+            --wait 60 \
+            \
+            2>&1 | tee smoke.log
           RC=${PIPESTATUS[0]}
           END=$(date +%s)
           echo "SMOKE_RC=$RC"
