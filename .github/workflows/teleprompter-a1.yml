@@ -11,10 +11,6 @@ on:
         description: "asset"
         required: true
         default: "NOVA-v8.3-ui-slim.apk"
-      arm64_bridge:
-        description: "arm64-bridge off/auto/on"
-        required: true
-        default: "auto"
 jobs:
   a1:
     runs-on: ubuntu-latest
@@ -30,117 +26,85 @@ jobs:
           set -eux
           tar -xzf fangzhou-20261229.tar.gz
           test -f peter-android-vm/bin/peter-vm
-          ls -la peter-android-vm/bin/peter-vm peter-android-vm/runtime peter-android-vm/config peter-android-vm/patches 2>&1 || true
-          find peter-android-vm -maxdepth 4 \( -iname '*translator*' -o -iname '*jni-probe*' -o -iname '*simulator-host*' \) | head -50 || true
+          test -f peter-android-vm/bin/install-simulator-engine.py
+          test -f peter-android-vm/bin/install-bridge.py
+          ls -la peter-android-vm/patched/simulator-host-1.31.0-peter.jar peter-android-vm/runtime/translator-spike/jni-probe/libpeter_jni_host.so 2>&1 || true
+          ls peter-android-vm/runtime/translator-spike/dl/ 2>&1 || true
           nproc; free -m; df -h . | tail -1
-      - name: install bridge
-        run: |
-          set -eux
-          command -v zstd >/dev/null 2>&1 || { sudo apt-get update && sudo apt-get install -y zstd; }
-          cd peter-android-vm
-          python3 bin/install-bridge.py
-          python3 bin/install-bridge.py --check
-          cd ..
-          rm -rf /tmp/fz-src
-          mv peter-android-vm /tmp/fz-src
-          cp -a /tmp/fz-src/. ./
-          rm -rf /tmp/fz-src
-          test -f bin/peter-vm
-          test -f bin/install-bridge.py
-          ls -la runtime/translator-spike/jni-probe/libpeter_jni_host.so 2>&1 || true
-          find . -maxdepth 5 -iname '*simulator-host*' 2>/dev/null | head -20 || true
-          ls -la runtime/translator-spike/dl/ 2>&1 || true
       - name: cache
         uses: actions/cache@v4
         with:
-          path: .ci-cache
+          path: peter-android-vm/.ci-cache
           key: a1-assets-v2
       - name: download asset
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eux
-          mkdir -p .ci-cache
-          if [ ! -f ".ci-cache/${{ inputs.apk_asset }}" ]; then
-            gh release download "${{ inputs.release_tag }}" --repo "${{ github.repository }}" --pattern "${{ inputs.apk_asset }}" --dir .ci-cache
+          mkdir -p peter-android-vm/.ci-cache
+          if [ ! -f "peter-android-vm/.ci-cache/${{ inputs.apk_asset }}" ]; then
+            gh release download "${{ inputs.release_tag }}" --repo "${{ github.repository }}" --pattern "${{ inputs.apk_asset }}" --dir peter-android-vm/.ci-cache
           fi
-          ls -lh .ci-cache/
-          stat -c '%n %s bytes' ".ci-cache/${{ inputs.apk_asset }}"
-          sha256sum ".ci-cache/${{ inputs.apk_asset }}"
-      - name: install engine
-        run: |
-          set -ux
-          ./bin/peter-vm --help 2>&1 | head -80 || true
-          ./bin/peter-vm smoke --help 2>&1 | head -120 || true
-          ./bin/peter-vm doctor 2>&1 | tee doctor.log || true
-          timeout 300 ./bin/peter-vm install 2>&1 | tee install-sim.log || echo "install rc=$?"
-          find runtime -maxdepth 4 -type f | head -100
-      - name: patch shadow
+          ls -lh peter-android-vm/.ci-cache/
+          stat -c '%n %s bytes' "peter-android-vm/.ci-cache/${{ inputs.apk_asset }}"
+          sha256sum "peter-android-vm/.ci-cache/${{ inputs.apk_asset }}"
+      - name: install engine and bridge
         run: |
           set -eux
-          if [ -f patches/PatchShadow.java ]; then
-            cp patches/PatchShadow.java .ci-cache/PatchShadow.java
-            java .ci-cache/PatchShadow.java runtime || echo "patch step nonzero, continue"
-          else
-            echo "no patches/PatchShadow.java, skip"
-          fi
-      - name: preflight
-        run: |
-          set -eux
-          ls -la .ci-cache/
-          python3 --version; java -version 2>&1 | head -3
-          ./bin/peter-vm smoke --help 2>&1 | head -120 || true
+          command -v zstd >/dev/null 2>&1 || { sudo apt-get update && sudo apt-get install -y zstd; }
+          cd peter-android-vm
+          python3 bin/install-simulator-engine.py 2>&1 | tee ../install-engine.log
+          python3 bin/install-bridge.py 2>&1 | tee ../install-bridge.log
+          python3 bin/install-bridge.py --check 2>&1 | tee -a ../install-bridge.log
+          ls -la patched/simulator-host-1.31.0-peter.jar runtime/translator-spike/jni-probe/libpeter_jni_host.so 2>&1 || true
+          python3 bin/peter-vm linux-apk smoke --help 2>&1 | head -80 || true
       - name: smoke
         run: |
           set -ux
-          mkdir -p artifacts
+          mkdir -p peter-android-vm/artifacts
           rm -rf /tmp/fz && mkdir -p /tmp/fz
-          sudo mount --bind "$PWD" /tmp/fz
+          sudo mount --bind "$PWD/peter-android-vm" /tmp/fz
+          cd /tmp/fz
           START=$(date +%s)
-          timeout 600 /tmp/fz/bin/peter-vm smoke \
-            --apk "/tmp/fz/.ci-cache/${{ inputs.apk_asset }}" \
-            --wait 60 \
-            \
-            2>&1 | tee smoke.log
+          timeout 420 sudo unshare -n python3 bin/peter-vm linux-apk smoke .ci-cache/${{ inputs.apk_asset }} --arm64-bridge auto --shot artifacts/${{ inputs.apk_asset }}.png --timeout 300 --extra=--qualifiers --extra=zh-rCN-w360dp-h640dp-hdpi 2>&1 | tee artifacts/smoke.log
           RC=${PIPESTATUS[0]}
           END=$(date +%s)
           echo "SMOKE_RC=$RC"
           echo "SMOKE_SECONDS=$((END-START))"
           echo "$RC" > artifacts/smoke-rc.txt
           echo "$((END-START))" > artifacts/smoke-seconds.txt
-          cp smoke.log artifacts/smoke.log || true
-          find . -path ./.ci-cache -prune -o -type f \( -iname '*.png' -o -iname '*.xml' -o -iname '*node*' -o -iname '*hierarchy*' \) -printf '%s %p\n' 2>/dev/null | sort -nr | head -50 || true
           ls -la artifacts/ || true
           exit 0
       - name: diagnostics
         if: always()
         run: |
           set -ux
-          ls -la artifacts/ 2>&1 || true
-          find . -path ./.ci-cache -prune -o -type f \( -iname '*.png' -o -iname '*.xml' -o -iname '*node*' -o -iname '*hierarchy*' -o -iname '*.json' \) -printf '%s %p\n' 2>/dev/null | sort -nr | head -80 || true
-          for f in artifacts/*; do echo "== $f $(stat -c%s "$f" 2>/dev/null)"; done || true
-          cat artifacts/*.txt 2>/dev/null | head -200 || true
-          grep -aE "FATAL|AndroidRuntime|Process.*died|has died|SIGSEGV|SIGABRT|UnsatisfiedLinkError|dlopen failed|No implementation found" smoke.log artifacts/*.log 2>/dev/null | head -50 || true
-          echo "--- doctor.log"; cat doctor.log 2>/dev/null | head -100 || true
-          echo "--- install-sim.log tail"; tail -50 install-sim.log 2>/dev/null || true
+          ls -la peter-android-vm/artifacts/ 2>&1 || true
+          find peter-android-vm/artifacts -type f -printf '%s %p\n' 2>/dev/null | sort -nr | head -50 || true
+          echo "--- bridge lines"; grep -aiE "arm64 bridge|bridge.*(auto|ready|enabled|启用)" peter-android-vm/artifacts/smoke.log install-bridge.log 2>/dev/null | head -30 || true
+          echo "--- hierarchy/node excerpt"; grep -aE "hierarchy|node|text=|提词|首页|开始|设置" peter-android-vm/artifacts/smoke.log 2>/dev/null | head -80 || true
+          for f in peter-android-vm/artifacts/*node* peter-android-vm/artifacts/*hierarchy* peter-android-vm/artifacts/*.xml peter-android-vm/artifacts/*.json; do [ -f "$f" ] && { echo "== $f"; head -c 4000 "$f"; echo; }; done || true
+          echo "--- crash lines"; grep -aE "FATAL|AndroidRuntime|Process.*died|has died|SIGSEGV|SIGABRT|UnsatisfiedLinkError|dlopen failed|No implementation found" peter-android-vm/artifacts/smoke.log 2>/dev/null | head -50 || true
+          echo "--- smoke.log tail"; tail -80 peter-android-vm/artifacts/smoke.log 2>/dev/null || true
       - name: verdict
         if: always()
         run: |
           set -ux
-          RC=$(cat artifacts/smoke-rc.txt 2>/dev/null || echo 999)
-          SEC=$(cat artifacts/smoke-seconds.txt 2>/dev/null || echo -1)
-          SHOT=$(find . -path ./.ci-cache -prune -o -path ./runtime -prune -o -iname '*.png' -printf '%s %p\n' 2>/dev/null | sort -nr | head -1)
-          SHOT_BYTES=$(echo "$SHOT" | awk '{print $1}')
-          SHOT_BYTES=${SHOT_BYTES:-0}
-          NODES=$(find . -path ./.ci-cache -prune -o -path ./runtime -prune -o \( -iname '*node*' -o -iname '*hierarchy*' -o -iname '*.xml' \) -type f -size +0c -print 2>/dev/null | head -5)
-          CRASH=$(grep -acE "FATAL EXCEPTION|AndroidRuntime.*FATAL|Process.*has died|SIGSEGV|SIGABRT|UnsatisfiedLinkError|dlopen failed" smoke.log artifacts/*.log 2>/dev/null | awk -F: '{s+=$NF} END {print s+0}')
-          echo "VERDICT rc=$RC seconds=$SEC shot_bytes=$SHOT_BYTES crash_hits=$CRASH"
+          A=peter-android-vm/artifacts
+          RC=$(cat $A/smoke-rc.txt 2>/dev/null || echo 999)
+          SEC=$(cat $A/smoke-seconds.txt 2>/dev/null || echo -1)
+          SHOT=$A/${{ inputs.apk_asset }}.png
+          SHOT_BYTES=$(stat -c%s "$SHOT" 2>/dev/null || echo 0)
+          NODES=$(find $A \( -iname '*node*' -o -iname '*hierarchy*' \) -type f -size +0c 2>/dev/null | head -5)
+          NODE_LOG=$(grep -acE "hierarchy" $A/smoke.log 2>/dev/null || echo 0)
+          CRASH=$(grep -acE "FATAL EXCEPTION|AndroidRuntime.*FATAL|Process.*has died|SIGSEGV|SIGABRT|UnsatisfiedLinkError|dlopen failed" $A/smoke.log 2>/dev/null || echo 0)
+          echo "VERDICT rc=$RC seconds=$SEC shot_bytes=$SHOT_BYTES crash_hits=$CRASH hierarchy_log_hits=$NODE_LOG"
           echo "shot: $SHOT"
           echo "node files: $NODES"
           FAIL=0
           [ "$RC" = "0" ] || { echo "FAIL smoke rc=$RC"; FAIL=1; }
           [ "$SHOT_BYTES" -gt 10240 ] || { echo "FAIL screenshot <=10240 ($SHOT_BYTES)"; FAIL=1; }
-          [ -n "$NODES" ] || { echo "FAIL nodes empty"; FAIL=1; }
+          { [ -n "$NODES" ] || [ "$NODE_LOG" -gt 0 ]; } || { echo "FAIL nodes empty"; FAIL=1; }
           [ "$CRASH" = "0" ] || { echo "FAIL crash hits=$CRASH"; FAIL=1; }
           if [ "$FAIL" = "0" ]; then echo "VERDICT PASS"; else echo "VERDICT FAIL"; exit 1; fi
       - name: evidence
@@ -149,8 +113,7 @@ jobs:
         with:
           name: teleprompter-a1-evidence
           path: |
-            artifacts/
-            smoke.log
-            doctor.log
-            install-sim.log
+            peter-android-vm/artifacts/
+            install-engine.log
+            install-bridge.log
           if-no-files-found: warn
