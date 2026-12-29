@@ -94,10 +94,10 @@ jobs:
           RC=$(cat $A/smoke-rc.txt 2>/dev/null || echo 999)
           SEC=$(cat $A/smoke-seconds.txt 2>/dev/null || echo -1)
           SHOT=$A/${{ inputs.apk_asset }}.png
-          SHOT_BYTES=$(stat -c%s "$SHOT" 2>/dev/null || echo 0)
+          SHOT_BYTES=$(stat -c%s "$SHOT" 2>/dev/null || true)
           NODES=$(find $A \( -iname '*node*' -o -iname '*hierarchy*' \) -type f -size +0c 2>/dev/null | head -5)
-          NODE_LOG=$(grep -acE "hierarchy" $A/smoke.log 2>/dev/null || echo 0)
-          CRASH=$(grep -acE "FATAL EXCEPTION|AndroidRuntime.*FATAL|Process.*has died|SIGSEGV|SIGABRT|UnsatisfiedLinkError|dlopen failed" $A/smoke.log 2>/dev/null || echo 0)
+          NODE_LOG=$(grep -acE "hierarchy" $A/smoke.log 2>/dev/null || true)
+          CRASH=$(grep -acE "FATAL EXCEPTION|AndroidRuntime.*FATAL|Process.*has died|SIGSEGV|SIGABRT|UnsatisfiedLinkError|dlopen failed" $A/smoke.log 2>/dev/null || true)
           echo "VERDICT rc=$RC seconds=$SEC shot_bytes=$SHOT_BYTES crash_hits=$CRASH hierarchy_log_hits=$NODE_LOG"
           echo "shot: $SHOT"
           echo "node files: $NODES"
