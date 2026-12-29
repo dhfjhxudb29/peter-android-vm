@@ -62,9 +62,9 @@ jobs:
         run: |
           set -ux
           mkdir -p peter-android-vm/artifacts
-          rm -rf /tmp/fz && mkdir -p /tmp/fz
-          sudo mount --bind "$PWD/peter-android-vm" /tmp/fz
-          cd /tmp/fz
+          pwd; findmnt -no OPTIONS /tmp || true
+          findmnt -no OPTIONS . || true
+          cd peter-android-vm
           START=$(date +%s)
           export ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}; export ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-$ANDROID_HOME}; echo ANDROID_HOME=$ANDROID_HOME; ls $ANDROID_HOME/platforms 2>&1 | head; timeout 420 sudo --preserve-env=ANDROID_HOME,ANDROID_SDK_ROOT,JAVA_HOME,PATH unshare -n python3 bin/peter-vm linux-apk smoke .ci-cache/${{ inputs.apk_asset }} --arm64-bridge auto --shot artifacts/${{ inputs.apk_asset }}.png --timeout 300 --extra=--qualifiers --extra=zh-rCN-w360dp-h640dp-hdpi 2>&1 | tee artifacts/smoke.log
           RC=${PIPESTATUS[0]}
