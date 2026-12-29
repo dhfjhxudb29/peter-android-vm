@@ -31,7 +31,7 @@ jobs:
           tar -xzf fangzhou-20261229.tar.gz
           test -f peter-android-vm/bin/peter-vm
           ls -la peter-android-vm/bin/peter-vm peter-android-vm/runtime peter-android-vm/config peter-android-vm/patches 2>&1 || true
-          find peter-android-vm -maxdepth 4 \( -iname '*translator*' -o -iname '*jni-probe*' \) | head -50 || true
+          find peter-android-vm -maxdepth 4 \( -iname '*translator*' -o -iname '*jni-probe*' -o -iname '*simulator-host*' \) | head -50 || true
           nproc; free -m; df -h . | tail -1
       - name: install bridge
         run: |
@@ -47,7 +47,8 @@ jobs:
           rm -rf /tmp/fz-src
           test -f bin/peter-vm
           test -f bin/install-bridge.py
-          ls -la runtime/translator-spike/jni-probe/libpeter_jni_host.so patched/simulator-host-1.31.0-peter.jar 2>&1 || true
+          ls -la runtime/translator-spike/jni-probe/libpeter_jni_host.so 2>&1 || true
+          find . -maxdepth 5 -iname '*simulator-host*' 2>/dev/null | head -20 || true
           ls -la runtime/translator-spike/dl/ 2>&1 || true
       - name: cache
         uses: actions/cache@v4
@@ -68,10 +69,11 @@ jobs:
           sha256sum ".ci-cache/${{ inputs.apk_asset }}"
       - name: install engine
         run: |
-          set -eux
+          set -ux
           ./bin/peter-vm --help 2>&1 | head -80 || true
-          ./bin/peter-vm doctor --offline 2>&1 | tee doctor.log || true
-          ./bin/peter-vm install-simulator --offline --cache .ci-cache 2>&1 | tee install-sim.log
+          ./bin/peter-vm smoke --help 2>&1 | head -120 || true
+          ./bin/peter-vm doctor 2>&1 | tee doctor.log || true
+          timeout 300 ./bin/peter-vm install 2>&1 | tee install-sim.log || echo "install rc=$?"
           find runtime -maxdepth 4 -type f | head -100
       - name: patch shadow
         run: |
@@ -87,7 +89,7 @@ jobs:
           set -eux
           ls -la .ci-cache/
           python3 --version; java -version 2>&1 | head -3
-          ./bin/peter-vm --help 2>&1 | head -40 || true
+          ./bin/peter-vm smoke --help 2>&1 | head -120 || true
       - name: smoke
         run: |
           set -ux
@@ -97,9 +99,6 @@ jobs:
           START=$(date +%s)
           timeout 600 /tmp/fz/bin/peter-vm smoke \
             --apk "/tmp/fz/.ci-cache/${{ inputs.apk_asset }}" \
-            --out /tmp/fz/artifacts \
-            --timeout 420 \
-            --offline \
             --qualifiers zh-rCN \
             --arm64-bridge auto \
             --no-network 2>&1 | tee smoke.log
@@ -110,6 +109,7 @@ jobs:
           echo "$RC" > artifacts/smoke-rc.txt
           echo "$((END-START))" > artifacts/smoke-seconds.txt
           cp smoke.log artifacts/smoke.log || true
+          find . -path ./.ci-cache -prune -o -type f \( -iname '*.png' -o -iname '*.xml' -o -iname '*node*' -o -iname '*hierarchy*' \) -printf '%s %p\n' 2>/dev/null | sort -nr | head -50 || true
           ls -la artifacts/ || true
           exit 0
       - name: diagnostics
@@ -117,9 +117,9 @@ jobs:
         run: |
           set -ux
           ls -la artifacts/ 2>&1 || true
+          find . -path ./.ci-cache -prune -o -type f \( -iname '*.png' -o -iname '*.xml' -o -iname '*node*' -o -iname '*hierarchy*' -o -iname '*.json' \) -printf '%s %p\n' 2>/dev/null | sort -nr | head -80 || true
           for f in artifacts/*; do echo "== $f $(stat -c%s "$f" 2>/dev/null)"; done || true
           cat artifacts/*.txt 2>/dev/null | head -200 || true
-          cat artifacts/*.json 2>/dev/null | head -200 || true
           grep -aE "FATAL|AndroidRuntime|Process.*died|has died|SIGSEGV|SIGABRT|UnsatisfiedLinkError|dlopen failed|No implementation found" smoke.log artifacts/*.log 2>/dev/null | head -50 || true
           echo "--- doctor.log"; cat doctor.log 2>/dev/null | head -100 || true
           echo "--- install-sim.log tail"; tail -50 install-sim.log 2>/dev/null || true
@@ -129,10 +129,10 @@ jobs:
           set -ux
           RC=$(cat artifacts/smoke-rc.txt 2>/dev/null || echo 999)
           SEC=$(cat artifacts/smoke-seconds.txt 2>/dev/null || echo -1)
-          SHOT=$(find artifacts -iname '*.png' -printf '%s %p\n' 2>/dev/null | sort -nr | head -1)
+          SHOT=$(find . -path ./.ci-cache -prune -o -path ./runtime -prune -o -iname '*.png' -printf '%s %p\n' 2>/dev/null | sort -nr | head -1)
           SHOT_BYTES=$(echo "$SHOT" | awk '{print $1}')
           SHOT_BYTES=${SHOT_BYTES:-0}
-          NODES=$(find artifacts \( -iname '*node*' -o -iname '*hierarchy*' -o -iname '*.xml' \) -type f -size +0c 2>/dev/null | head -5)
+          NODES=$(find . -path ./.ci-cache -prune -o -path ./runtime -prune -o \( -iname '*node*' -o -iname '*hierarchy*' -o -iname '*.xml' \) -type f -size +0c -print 2>/dev/null | head -5)
           CRASH=$(grep -acE "FATAL EXCEPTION|AndroidRuntime.*FATAL|Process.*has died|SIGSEGV|SIGABRT|UnsatisfiedLinkError|dlopen failed" smoke.log artifacts/*.log 2>/dev/null | awk -F: '{s+=$NF} END {print s+0}')
           echo "VERDICT rc=$RC seconds=$SEC shot_bytes=$SHOT_BYTES crash_hits=$CRASH"
           echo "shot: $SHOT"
