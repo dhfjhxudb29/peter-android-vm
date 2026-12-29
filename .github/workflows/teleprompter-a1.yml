@@ -57,7 +57,7 @@ jobs:
           python3 bin/install-bridge.py 2>&1 | tee ../install-bridge.log
           python3 bin/install-bridge.py --check 2>&1 | tee -a ../install-bridge.log
           ls -la patched/simulator-host-1.31.0-peter.jar runtime/translator-spike/jni-probe/libpeter_jni_host.so 2>&1 || true
-          find runtime -name '*.so' -exec chmod a+rx {} + 2>/dev/null || true; ls -la runtime/translator-spike/dl/droiduin-arm64-bridge/ 2>&1 | head -30; echo ANDROID_HOME=${ANDROID_HOME:-unset}; ls ${ANDROID_HOME:-/usr/local/lib/android/sdk}/platforms 2>&1 | head; python3 bin/peter-vm linux-apk smoke --help 2>&1 | head -80 || true
+          chmod -R a+rx runtime/linux-apk 2>/dev/null || true; ls -l runtime/linux-apk/android-simulator-1.31.0/bin/android-simulator 2>&1 || true; find runtime -name '*.so' -exec chmod a+rx {} + 2>/dev/null || true; ls -la runtime/translator-spike/dl/droiduin-arm64-bridge/ 2>&1 | head -30; echo ANDROID_HOME=${ANDROID_HOME:-unset}; ls ${ANDROID_HOME:-/usr/local/lib/android/sdk}/platforms 2>&1 | head; python3 bin/peter-vm linux-apk smoke --help 2>&1 | head -80 || true
       - name: smoke
         run: |
           set -ux
@@ -66,7 +66,7 @@ jobs:
           findmnt -no OPTIONS . || true
           cd peter-android-vm
           START=$(date +%s)
-          export ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}; export ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-$ANDROID_HOME}; echo ANDROID_HOME=$ANDROID_HOME; ls $ANDROID_HOME/platforms 2>&1 | head; timeout 420 sudo --preserve-env=ANDROID_HOME,ANDROID_SDK_ROOT,JAVA_HOME,PATH unshare -n python3 bin/peter-vm linux-apk smoke .ci-cache/${{ inputs.apk_asset }} --arm64-bridge auto --shot artifacts/${{ inputs.apk_asset }}.png --timeout 300 --extra=--qualifiers --extra=zh-rCN-w360dp-h640dp-hdpi 2>&1 | tee artifacts/smoke.log
+          export ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}; export ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-$ANDROID_HOME}; echo ANDROID_HOME=$ANDROID_HOME; ls $ANDROID_HOME/platforms 2>&1 | head; timeout 240 sudo --preserve-env=ANDROID_HOME,ANDROID_SDK_ROOT,JAVA_HOME,PATH unshare -n python3 bin/peter-vm linux-apk smoke .ci-cache/${{ inputs.apk_asset }} --arm64-bridge auto --shot artifacts/${{ inputs.apk_asset }}.png --timeout 180 --extra=--qualifiers --extra=zh-rCN-w360dp-h640dp-hdpi 2>&1 | tee artifacts/smoke.log
           RC=${PIPESTATUS[0]}
           END=$(date +%s)
           echo "SMOKE_RC=$RC"
