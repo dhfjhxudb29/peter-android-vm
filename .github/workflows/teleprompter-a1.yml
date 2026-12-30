@@ -10,7 +10,7 @@ on:
       apk_asset:
         description: "asset"
         required: true
-        default: "NOVA-v8.3-ui-slim.apk"
+        default: "Oasis-fix-v3.4.apk"
 jobs:
   a1:
     runs-on: ubuntu-latest
