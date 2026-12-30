@@ -10,7 +10,7 @@ on:
       apk_asset:
         description: "asset"
         required: true
-        default: "Oasis-fix-v3.4.1.apk"
+        default: "Oasis-fix-v3.5.apk"
 jobs:
   a1:
     runs-on: ubuntu-latest
